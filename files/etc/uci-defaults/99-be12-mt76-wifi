@@ -1,0 +1,78 @@
+#!/bin/sh
+# First boot after replacing the vendor mtwifi stack with open mt76.
+#
+# /etc/init.d/boot runs "/sbin/wifi config" and then this directory, so by
+# the time we run the mt76 radios already exist unless an old mtwifi
+# /etc/config/wireless was preserved by sysupgrade. In that case rebuild the
+# file for mac80211 and carry the existing 5G SSID key over.
+#
+# Nothing secret is baked into this image: the PSK is read from the old
+# config on the device.
+
+WIFI=/etc/config/wireless
+BACKUP=/etc/config/wireless.mtwifi.bak
+SSID='源明苑'
+MD='f8fc'
+
+KEY=''
+
+# 1. Drop an mtwifi-style config and remember the key of the 源明苑 AP.
+if [ -f "$WIFI" ] && grep -q "option type 'mtwifi'" "$WIFI" 2>/dev/null; then
+	cp "$WIFI" "$BACKUP"
+	mkdir -p /tmp/oldwifi
+	cp "$WIFI" /tmp/oldwifi/wireless
+	for s in $(uci -c /tmp/oldwifi show wireless 2>/dev/null | sed -n "s/^\(wireless\.[^=]*\)=wifi-iface$/\1/p"); do
+		[ "$(uci -c /tmp/oldwifi -q get "$s.ssid" 2>/dev/null)" = "$SSID" ] || continue
+		KEY=$(uci -c /tmp/oldwifi -q get "$s.key" 2>/dev/null)
+		[ -n "$KEY" ] && break
+	done
+	rm -f "$WIFI"
+fi
+
+# 2. Generate mac80211 radios if boot did not manage to.
+if [ ! -s "$WIFI" ]; then
+	wifi config >/dev/null 2>&1
+fi
+
+# 3. No PSK available (clean flash): leave WiFi off instead of an open AP.
+if [ -z "$KEY" ]; then
+	for s in $(uci show wireless 2>/dev/null | sed -n "s/^\(wireless\.[^=]*\)=wifi-iface$/\1/p"); do
+		uci set "$s.disabled=1"
+	done
+	uci commit wireless
+	exit 0
+fi
+
+# 4. Apply the ESS settings, same SSID/PSK/MD as the X1 Pro node.
+for d in $(uci show wireless 2>/dev/null | sed -n "s/^\(wireless\.[^.]*\)=wifi-device$/\1/p"); do
+	i="${d##*.}"
+	s=""
+	for c in $(uci show wireless 2>/dev/null | sed -n "s/^\(wireless\.[^=]*\)=wifi-iface$/\1/p"); do
+		[ "$(uci -q get "$c.device" 2>/dev/null)" = "$i" ] && s="$c" && break
+	done
+	if [ -z "$s" ]; then
+		s="wireless.default_$i"
+		uci set "wireless.default_$i=wifi-iface"
+		uci set "wireless.default_$i.device=$i"
+		uci set "wireless.default_$i.network=lan"
+		uci set "wireless.default_$i.mode=ap"
+	fi
+	uci set "$s.disabled=0"
+	uci set "$s.ssid=$SSID"
+	uci set "$s.encryption=psk2"
+	uci set "$s.key=$KEY"
+	uci set "$s.ieee80211k=1"
+	uci set "$s.ieee80211v=1"
+	uci set "$s.bss_transition=1"
+	uci set "$s.ieee80211r=1"
+	uci set "$s.ft_over_ds=1"
+	uci set "$s.ft_psk_generate_local=1"
+	uci set "$s.mobility_domain=$MD"
+	uci set "$s.nasid=sunny-be12"
+
+	band=$(uci -q get "$d.band" 2>/dev/null)
+	[ "$band" = "5g" ] && uci set "$d.channel=149"
+done
+
+uci commit wireless
+exit 0
