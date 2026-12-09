@@ -28,7 +28,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 420
 
     steps:
       - name: Checkout
@@ -72,6 +72,16 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SRC_COMMIT"
           git log -1 --format='source=%h %cd'
 
+      - name: Add third-party feeds
+        run: |
+          cd openwrt
+          cat >> feeds.conf.default <<'EOF'
+          src-git openclash https://github.com/vernesong/OpenClash.git;master
+          src-git nikki https://github.com/nikkinikki-org/OpenWrt-nikki.git;main
+          src-git istore https://github.com/linkease/istore.git;main
+          EOF
+          tail -n 4 feeds.conf.default
+
       - name: Feeds
         run: |
           cd openwrt
@@ -110,7 +120,24 @@ jobs:
                    CONFIG_PACKAGE_luci-app-ttyd \
                    CONFIG_PACKAGE_luci-app-commands \
                    CONFIG_PACKAGE_zerotier \
-                   CONFIG_PACKAGE_ttyd ; do
+                   CONFIG_PACKAGE_ttyd \
+                   CONFIG_PACKAGE_luci-app-openclash \
+                   CONFIG_PACKAGE_luci-compat \
+                   CONFIG_PACKAGE_ruby \
+                   CONFIG_PACKAGE_ruby-yaml \
+                   CONFIG_PACKAGE_unzip \
+                   CONFIG_PACKAGE_luci-app-nikki \
+                   CONFIG_PACKAGE_nikki \
+                   CONFIG_PACKAGE_mihomo-meta \
+                   CONFIG_PACKAGE_yq \
+                   CONFIG_PACKAGE_kmod-nft-socket \
+                   CONFIG_PACKAGE_kmod-dummy \
+                   CONFIG_PACKAGE_luci-app-store \
+                   CONFIG_PACKAGE_taskd \
+                   CONFIG_PACKAGE_luci-lib-taskd \
+                   CONFIG_PACKAGE_luci-lib-xterm \
+                   CONFIG_PACKAGE_libuci-lua \
+                   CONFIG_PACKAGE_mount-utils ; do
             if grep -q "^${k}=y" .config ; then
               echo "[OK]   $k"
             else
@@ -157,7 +184,8 @@ jobs:
             cp "$MAN" manifest.txt
             for p in kmod-mt7996e kmod-tun kmod-nft-tproxy kmod-inet-diag \
                      kmod-wireguard dnsmasq-full luci-theme-argon usteer \
-                     zerotier ttyd wpad-openssl ; do
+                     zerotier ttyd wpad-openssl luci-app-openclash \
+                     luci-app-nikki mihomo-meta luci-app-store ; do
               grep -q "^${p} " manifest.txt \
                 && echo "[OK]   $p" || echo "[WARN] missing $p"
             done
