@@ -76,11 +76,10 @@ jobs:
         run: |
           cd openwrt
           cat >> feeds.conf.default <<'EOF'
-          src-git openclash https://github.com/vernesong/OpenClash.git;master
           src-git nikki https://github.com/nikkinikki-org/OpenWrt-nikki.git;main
           src-git istore https://github.com/linkease/istore.git;main
           EOF
-          tail -n 4 feeds.conf.default
+          tail -n 3 feeds.conf.default
 
       - name: Feeds
         run: |
@@ -121,11 +120,7 @@ jobs:
                    CONFIG_PACKAGE_luci-app-commands \
                    CONFIG_PACKAGE_zerotier \
                    CONFIG_PACKAGE_ttyd \
-                   CONFIG_PACKAGE_luci-app-openclash \
                    CONFIG_PACKAGE_luci-compat \
-                   CONFIG_PACKAGE_ruby \
-                   CONFIG_PACKAGE_ruby-yaml \
-                   CONFIG_PACKAGE_unzip \
                    CONFIG_PACKAGE_luci-app-nikki \
                    CONFIG_PACKAGE_nikki \
                    CONFIG_PACKAGE_mihomo-meta \
@@ -184,8 +179,8 @@ jobs:
             cp "$MAN" manifest.txt
             for p in kmod-mt7996e kmod-tun kmod-nft-tproxy kmod-inet-diag \
                      kmod-wireguard dnsmasq-full luci-theme-argon usteer \
-                     zerotier ttyd wpad-openssl luci-app-openclash \
-                     luci-app-nikki mihomo-meta luci-app-store ; do
+                     zerotier ttyd wpad-openssl \
+                     luci-app-nikki nikki mihomo-meta yq luci-app-store ; do
               grep -q "^${p} " manifest.txt \
                 && echo "[OK]   $p" || echo "[WARN] missing $p"
             done
