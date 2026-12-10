@@ -129,6 +129,8 @@ jobs:
                    CONFIG_PACKAGE_kmod-wireguard \
                    CONFIG_PACKAGE_luci-theme-argon \
                    CONFIG_PACKAGE_luci-app-usteer \
+                   CONFIG_PACKAGE_luci-app-cpufreq \
+                   CONFIG_PACKAGE_cpufreq \
                    CONFIG_PACKAGE_luci-app-zerotier \
                    CONFIG_PACKAGE_luci-app-ddns \
                    CONFIG_PACKAGE_luci-app-ttyd \
@@ -147,6 +149,7 @@ jobs:
                    CONFIG_PACKAGE_luci-lib-taskd \
                    CONFIG_PACKAGE_luci-lib-xterm \
                    CONFIG_PACKAGE_libuci-lua \
+                   CONFIG_PACKAGE_zram-swap \
                    CONFIG_PACKAGE_mount-utils ; do
             if grep -q "^${k}=y" .config ; then
               echo "[OK]   $k"
@@ -164,6 +167,18 @@ jobs:
             && echo "[OK]   wifi uci-defaults" || { echo "[MISS] wifi uci-defaults"; FAIL=1; }
           test -f files/etc/uci-defaults/99-be12-dhcp \
             && echo "[OK]   dhcp uci-defaults" || { echo "[MISS] dhcp uci-defaults"; FAIL=1; }
+          test -f files/etc/uci-defaults/99-be12-cpufreq \
+            && echo "[OK]   cpufreq uci-defaults" || { echo "[MISS] cpufreq uci-defaults"; FAIL=1; }
+          test -f files/etc/uci-defaults/99-be12-zram \
+            && echo "[OK]   zram uci-defaults" || { echo "[MISS] zram uci-defaults"; FAIL=1; }
+          grep -q "maxfreq0='1300000'" files/etc/uci-defaults/99-be12-cpufreq \
+            && echo "[OK]   CPU capped at 1.3 GHz" || { echo "[MISS] CPU cap"; FAIL=1; }
+          grep -q "zram_size_mb='128'" files/etc/uci-defaults/99-be12-zram \
+            && echo "[OK]   zram 128 MB" || { echo "[MISS] zram size"; FAIL=1; }
+          grep -q 'ieee80211r=0' files/etc/uci-defaults/99-be12-mt76-wifi \
+            && echo "[OK]   2.4G FT off" || { echo "[MISS] 2.4G FT off"; FAIL=1; }
+          grep -q 'ieee80211w=0' files/etc/uci-defaults/99-be12-mt76-wifi \
+            && echo "[OK]   2.4G PMF off" || { echo "[MISS] 2.4G PMF off"; FAIL=1; }
           grep -q 'lan3 lan4 lan5 eth1' target/linux/mediatek/filogic/base-files/etc/board.d/02_network \
             && echo "[OK]   lan/wan port mapping" || { echo "[MISS] lan/wan port mapping"; FAIL=1; }
           echo ""
@@ -205,7 +220,7 @@ jobs:
             cp "$MAN" manifest.txt
             for p in kmod-mt7996e kmod-tun kmod-nft-tproxy kmod-inet-diag \
                      kmod-wireguard dnsmasq-full luci-theme-argon usteer \
-                     zerotier ttyd wpad-openssl \
+                     zerotier ttyd wpad-openssl cpufreq zram-swap \
                      luci-app-nikki nikki mihomo-meta yq luci-app-store ; do
               grep -q "^${p} " manifest.txt \
                 && echo "[OK]   $p" || echo "[WARN] missing $p"

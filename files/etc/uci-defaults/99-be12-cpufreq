@@ -1,0 +1,18 @@
+#!/bin/sh
+# Cap the MT7987A at 1.3 GHz to cut peak power and sustained temperature.
+#
+# The SoC offers 500 / 1300 / 1600 / 2000 MHz. The top two steps add a lot of
+# heat on this passively cooled board while the router does not need them, so
+# keep conservative scaling inside 500..1300 MHz. /etc/init.d/cpufreq starts
+# at S15 (after this uci-defaults pass), reads cpufreq.cpufreq, and writes the
+# values to the matching /sys policy.
+
+[ -f /etc/config/cpufreq ] || touch /etc/config/cpufreq
+
+uci -q get cpufreq.cpufreq >/dev/null || uci set cpufreq.cpufreq=settings
+
+uci set cpufreq.cpufreq.governor0='conservative'
+uci set cpufreq.cpufreq.minfreq0='500000'
+uci set cpufreq.cpufreq.maxfreq0='1300000'
+uci commit cpufreq
+exit 0

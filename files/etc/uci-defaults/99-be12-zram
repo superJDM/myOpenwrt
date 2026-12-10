@@ -1,0 +1,13 @@
+#!/bin/sh
+# 128 MB lzo zram swap, matching the running SNAPSHOT setup.
+#
+# /etc/init.d/zram starts at S15 and reads these options from the first
+# system section. keep the algorithm at lzo: it is always built in and keeps
+# the CPU cost low on this passively cooled board.
+
+uci -q get system.@system[0] >/dev/null || exit 0
+
+uci set system.@system[0].zram_size_mb='128'
+uci set system.@system[0].zram_comp_algo='lzo'
+uci commit system
+exit 0

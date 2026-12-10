@@ -1,13 +1,20 @@
 #!/bin/sh
-# First boot after replacing the vendor mtwifi stack with open mt76.
+# First boot after replacing the vendor mtwifi stack with open mt76, and every
+# later sysupgrade that keeps /etc/config/wireless: normalize both APs.
 #
-# /etc/init.d/boot runs "/sbin/wifi config" and then this directory, so by
-# the time we run the mt76 radios already exist unless an old mtwifi
+# /etc/init.d/boot runs "/sbin/wifi config" and then this directory, so by the
+# time we run the mt76 radios already exist unless an old mtwifi
 # /etc/config/wireless was preserved by sysupgrade. In that case rebuild the
 # file for mac80211 and carry the existing SSID keys over.
 #
-# Nothing secret is baked into this image: the PSKs are read from the old
-# config on the device.
+# Nothing secret is baked into this image: the PSKs are read from the config
+# on the device.
+#
+# Per band:
+#   2.4G Android  plain WPA2-PSK, no 11r/FT/PMF/beacon protection: cheap IoT
+#                 clients there kept re-authenticating every few seconds with
+#                 FT/PMF enabled.
+#   5G   源明苑    keeps 11r/FT/PMF to match the X1 Pro roaming domain.
 
 WIFI=/etc/config/wireless
 BACKUP=/etc/config/wireless.mtwifi.bak
@@ -18,19 +25,26 @@ MD='f8fc'
 KEY_5G=''
 KEY_24G=''
 
-# 1. Drop an mtwifi-style config and remember the keys of both APs.
-if [ -f "$WIFI" ] && grep -q "option type 'mtwifi'" "$WIFI" 2>/dev/null; then
-	cp "$WIFI" "$BACKUP"
-	mkdir -p /tmp/oldwifi
-	cp "$WIFI" /tmp/oldwifi/wireless
-	for s in $(uci -c /tmp/oldwifi show wireless 2>/dev/null | sed -n "s/^\(wireless\.[^=]*\)=wifi-iface$/\1/p"); do
-		ssid=$(uci -c /tmp/oldwifi -q get "$s.ssid" 2>/dev/null)
-		key=$(uci -c /tmp/oldwifi -q get "$s.key" 2>/dev/null)
+# 1. Remember the keys of both APs from whatever config is on the device now.
+#    This covers a preserved mtwifi config as well as a preserved mac80211
+#    config; the latter is the normal case on every sysupgrade.
+if [ -f "$WIFI" ]; then
+	OLD=/tmp/oldwifi
+	rm -rf "$OLD"
+	mkdir -p "$OLD"
+	cp "$WIFI" "$OLD/wireless"
+	for s in $(uci -c "$OLD" show wireless 2>/dev/null | sed -n "s/^\(wireless\.[^=]*\)=wifi-iface$/\1/p"); do
+		ssid=$(uci -c "$OLD" -q get "$s.ssid" 2>/dev/null)
+		key=$(uci -c "$OLD" -q get "$s.key" 2>/dev/null)
 		[ -n "$key" ] || continue
 		[ "$ssid" = "$SSID_5G" ] && KEY_5G="$key"
 		[ "$ssid" = "$SSID_24G" ] && KEY_24G="$key"
 	done
-	rm -f "$WIFI"
+	if grep -q "option type 'mtwifi'" "$WIFI" 2>/dev/null; then
+		cp "$WIFI" "$BACKUP"
+		rm -f "$WIFI"
+	fi
+	rm -rf "$OLD"
 fi
 
 # 2. Generate mac80211 radios if boot did not manage to.
@@ -41,46 +55,54 @@ fi
 # 3. Never leave the radios on an unknown regulatory domain: ch149 is NO-IR
 #    unless the country is set, which silently kills the 5G AP.
 for d in $(uci show wireless 2>/dev/null | sed -n "s/^\(wireless\.[^.]*\)=wifi-device$/\1/p"); do
-	uci set "$d.country='CN'"
+	uci set "$d.country=CN"
 done
-uci commit wireless
 
-# 4. No PSK available (clean flash): leave WiFi off instead of an open AP.
-if [ -z "$KEY_5G" ] && [ -z "$KEY_24G" ]; then
-	for s in $(uci show wireless 2>/dev/null | sed -n "s/^\(wireless\.[^=]*\)=wifi-iface$/\1/p"); do
-		uci set "$s.disabled=1"
-	done
-	uci commit wireless
-	exit 0
-fi
-
-# 5. Apply the ESS settings, same PSKs/MD as the X1 Pro node. The 2.4G radio
+# 4. Apply the ESS settings, same PSKs/MD as the X1 Pro node. The 2.4G radio
 #    keeps the Android SSID and reuses the 5G key when it had none of its own.
 for d in $(uci show wireless 2>/dev/null | sed -n "s/^\(wireless\.[^.]*\)=wifi-device$/\1/p"); do
 	i="${d##*.}"
+	band=$(uci -q get "$d.band" 2>/dev/null)
+
 	s=""
+	fallback=""
 	for c in $(uci show wireless 2>/dev/null | sed -n "s/^\(wireless\.[^=]*\)=wifi-iface$/\1/p"); do
-		[ "$(uci -q get "$c.device" 2>/dev/null)" = "$i" ] && s="$c" && break
+		[ "$(uci -q get "$c.device" 2>/dev/null)" = "$i" ] || continue
+		case "$(uci -q get "$c.ssid" 2>/dev/null)" in
+			"$SSID_5G"|"$SSID_24G") s="$c"; break ;;
+		esac
+		[ -n "$fallback" ] || fallback="$c"
 	done
+	[ -n "$s" ] || s="$fallback"
+
+	created=0
 	if [ -z "$s" ]; then
 		s="wireless.default_$i"
+		created=1
 		uci set "wireless.default_$i=wifi-iface"
 		uci set "wireless.default_$i.device=$i"
 		uci set "wireless.default_$i.network=lan"
 		uci set "wireless.default_$i.mode=ap"
 	fi
 
-	band=$(uci -q get "$d.band" 2>/dev/null)
 	if [ "$band" = "2g" ]; then
 		ssid="$SSID_24G"
 		key="$KEY_24G"
 		[ -n "$key" ] || key="$KEY_5G"
-		uci set "$d.channel='1'"
+		uci set "$d.channel=1"
 	else
 		ssid="$SSID_5G"
 		key="$KEY_5G"
 		[ -n "$key" ] || key="$KEY_24G"
-		uci set "$d.channel='149'"
+		uci set "$d.channel=149"
+	fi
+	[ -n "$key" ] || key=$(uci -q get "$s.key" 2>/dev/null)
+
+	# No PSK anywhere: never bring up an open AP. Leave a pre-existing section
+	# alone (it may use another scheme), only disarm one we just generated.
+	if [ -z "$key" ]; then
+		[ "$created" = "1" ] && uci set "$s.disabled=1"
+		continue
 	fi
 
 	uci set "$s.disabled=0"
@@ -90,11 +112,24 @@ for d in $(uci show wireless 2>/dev/null | sed -n "s/^\(wireless\.[^.]*\)=wifi-d
 	uci set "$s.ieee80211k=1"
 	uci set "$s.ieee80211v=1"
 	uci set "$s.bss_transition=1"
-	uci set "$s.ieee80211r=1"
-	uci set "$s.ft_over_ds=1"
-	uci set "$s.ft_psk_generate_local=1"
-	uci set "$s.mobility_domain=$MD"
 	uci set "$s.nasid=sunny-be12"
+
+	if [ "$band" = "2g" ]; then
+		uci set "$s.ieee80211r=0"
+		uci set "$s.ft_over_ds=0"
+		uci set "$s.ft_psk_generate_local=0"
+		uci set "$s.ieee80211w=0"
+		uci set "$s.beacon_prot=0"
+		uci set "$s.disassoc_low_ack=0"
+	else
+		uci set "$s.ieee80211r=1"
+		uci set "$s.ft_over_ds=1"
+		uci set "$s.ft_psk_generate_local=1"
+		uci set "$s.mobility_domain=$MD"
+		uci set "$s.ieee80211w=1"
+		uci set "$s.beacon_prot=1"
+		uci set "$s.disassoc_low_ack=1"
+	fi
 done
 
 uci commit wireless
