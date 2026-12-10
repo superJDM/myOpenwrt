@@ -1,12 +1,15 @@
 name: Build ImmortalWrt BE12 Pro (open mt76)
 
-# Full source build of ImmortalWrt master for the Tenda BE12 Pro, using the
-# open-source mt76 (mac80211) stack instead of the vendor mtwifi driver.
-# Packages mirror the apps/tools that make sense on this device (see
-# configs/be12pro-mt76.config). Nothing is flashed by this workflow.
+# Full source build of ImmortalWrt on the openwrt-25.12 release branch for the
+# Tenda BE12 Pro, using the open-source mt76 (mac80211) stack instead of the
+# vendor mtwifi driver. Packages mirror the apps/tools that make sense on this
+# device (see configs/be12pro-mt76.config). Nothing is flashed by this workflow.
 #
-# Pinned source: immortalwrt/immortalwrt master @ aea2f22 (2026-12-08), the
-# first branch that carries Device/tenda_be12-pro; openwrt-25.12 does not.
+# Pinned source: immortalwrt/immortalwrt openwrt-25.12 @ 4cf71fbc (2026-12-08).
+# 25.12 is a maintained release branch (kernel 6.12, libwebsockets 4.4.1, so
+# ttyd works natively) but does not carry Device/tenda_be12-pro yet. The
+# board-support patch and DTS under patches/be12pro-25.12/ backport exactly the
+# three upstream files (DTS, filogic.mk, 02_network).
 
 on:
   workflow_dispatch:
@@ -23,7 +26,8 @@ concurrency:
 
 env:
   SRC_REPO: https://github.com/immortalwrt/immortalwrt.git
-  SRC_COMMIT: aea2f22457dddef7af401bf81397af40d66d53fa
+  SRC_BRANCH: openwrt-25.12
+  SRC_COMMIT: 4cf71fbc63611efdfb7f1bf78c2c2b741ea175ce
 
 jobs:
   build:
@@ -62,7 +66,7 @@ jobs:
 
       - name: Clone ImmortalWrt (pinned)
         run: |
-          git clone --depth 1 "$SRC_REPO" openwrt
+          git clone --depth 1 --branch "$SRC_BRANCH" "$SRC_REPO" openwrt
           cd openwrt
           if [ "$(git rev-parse HEAD)" != "$SRC_COMMIT" ]; then
             echo "tip moved, pinning to $SRC_COMMIT"
@@ -71,6 +75,17 @@ jobs:
           fi
           test "$(git rev-parse HEAD)" = "$SRC_COMMIT"
           git log -1 --format='source=%h %cd'
+
+      - name: Backport BE12 Pro support (25.12)
+        run: |
+          cd openwrt
+          cp ../patches/be12pro-25.12/mt7987a-tenda-be12-pro.dts \
+             target/linux/mediatek/dts/mt7987a-tenda-be12-pro.dts
+          git apply -p1 ../patches/be12pro-25.12/01-board-support.patch
+          grep -q 'define Device/tenda_be12-pro' target/linux/mediatek/image/filogic.mk
+          grep -q 'tenda,be12-pro)' target/linux/mediatek/filogic/base-files/etc/board.d/02_network
+          test -s target/linux/mediatek/dts/mt7987a-tenda-be12-pro.dts
+          echo "backport applied"
 
       - name: Add third-party feeds
         run: |
@@ -147,6 +162,13 @@ jobs:
             && echo "[OK]   dts" || { echo "[MISS] dts"; FAIL=1; }
           test -f files/etc/uci-defaults/99-be12-mt76-wifi \
             && echo "[OK]   wifi uci-defaults" || { echo "[MISS] wifi uci-defaults"; FAIL=1; }
+          echo ""
+          LWS=$(sed -n 's/^PKG_VERSION:=//p' feeds/packages/libs/libwebsockets/Makefile | head -n 1)
+          echo "libwebsockets: ${LWS:-unknown}"
+          case "$LWS" in
+            4.*) echo "[OK]   libwebsockets 4.x (ttyd compatible)" ;;
+            *)   echo "[MISS] libwebsockets is not 4.x; ttyd would break"; FAIL=1 ;;
+          esac
           echo ""
           echo "enabled packages: $(grep -c '^CONFIG_PACKAGE_.*=y' .config)"
           exit $FAIL
