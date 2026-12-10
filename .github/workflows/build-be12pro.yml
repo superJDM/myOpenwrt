@@ -162,6 +162,10 @@ jobs:
             && echo "[OK]   dts" || { echo "[MISS] dts"; FAIL=1; }
           test -f files/etc/uci-defaults/99-be12-mt76-wifi \
             && echo "[OK]   wifi uci-defaults" || { echo "[MISS] wifi uci-defaults"; FAIL=1; }
+          test -f files/etc/uci-defaults/99-be12-dhcp \
+            && echo "[OK]   dhcp uci-defaults" || { echo "[MISS] dhcp uci-defaults"; FAIL=1; }
+          grep -q 'lan3 lan4 lan5 eth1' target/linux/mediatek/filogic/base-files/etc/board.d/02_network \
+            && echo "[OK]   lan/wan port mapping" || { echo "[MISS] lan/wan port mapping"; FAIL=1; }
           echo ""
           LWS=$(sed -n 's/^PKG_VERSION:=//p' feeds/packages/libs/libwebsockets/Makefile | head -n 1)
           echo "libwebsockets: ${LWS:-unknown}"

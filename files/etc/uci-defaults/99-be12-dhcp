@@ -1,0 +1,13 @@
+#!/bin/sh
+# OpenWrt 25.12's dnsmasq init looks up dhcp.lan.dhcpv4 and treats a missing
+# value as "disabled", so a preserved config without it yields no dhcp-range
+# and no DHCP server on the LAN. Enable it only when the option is absent.
+[ -f /etc/config/dhcp ] || exit 0
+
+changed=0
+[ -n "$(uci -q get dhcp.lan.dhcpv4)" ] || { uci set dhcp.lan.dhcpv4='server'; changed=1; }
+[ -n "$(uci -q get dhcp.lan.dhcpv6)" ] || { uci set dhcp.lan.dhcpv6='server'; changed=1; }
+[ -n "$(uci -q get dhcp.lan.ra)" ]     || { uci set dhcp.lan.ra='server';     changed=1; }
+
+[ "$changed" = 1 ] && uci commit dhcp
+exit 0
